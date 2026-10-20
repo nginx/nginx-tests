@@ -12,6 +12,8 @@ use strict;
 
 use Test::More;
 
+use Config;
+
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
@@ -22,7 +24,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http proxy ssi/)->plan(4)
+my $t = Test::Nginx->new()->has(qw/http proxy ssi/)->plan(5)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -48,6 +50,11 @@ http {
             proxy_pass http://127.0.0.1:8081/long;
         }
 
+        location /huge {
+            proxy_pass http://127.0.0.1:8082;
+            subrequest_output_buffer_size 42;
+        }
+
         location /ssi {
             ssi on;
         }
@@ -71,7 +78,8 @@ $t->write_file('length', 'TEST-OK-IF-YOU-SEE-THIS');
 $t->write_file('long', 'x' x 400);
 $t->write_file('empty', '');
 
-$t->run();
+$t->run_daemon(\&http_daemon);
+$t->run()->waitforsocket('127.0.0.1:' . port(8082));
 
 ###############################################################################
 
@@ -81,5 +89,47 @@ like(http_get('/ssi.html?c=length'), qr/SEE-THIS/, 'request');
 like(http_get('/ssi.html?c=empty'), qr/set: $/, 'empty');
 unlike(http_get('/ssi.html?c=long'), qr/200 OK/, 'long');
 like(http_get('/ssi.html?c=longok'), qr/x{400}/, 'long ok');
+
+# Content-Length larger than 2^32 should be rejected
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12')
+	or $Config{sizesize} > 4;
+
+unlike(http_get('/ssi.html?c=huge'), qr/200 OK/, 'huge content length');
+
+}
+
+###############################################################################
+
+sub http_daemon {
+	my $server = IO::Socket::INET->new(
+		Proto => 'tcp',
+		LocalAddr => '127.0.0.1:' . port(8082),
+		Listen => 5,
+		Reuse => 1
+	)
+		or die "Can't create listening socket: $!\n";
+
+	local $SIG{PIPE} = 'IGNORE';
+
+	while (my $client = $server->accept()) {
+		$client->autoflush(1);
+
+		while (<$client>) {
+			last if (/^\x0d?\x0a?$/);
+		}
+
+		print $client <<EOF;
+HTTP/1.1 200 OK
+Content-Length: 4294967301
+Connection: close
+
+TEST
+EOF
+
+		close $client;
+	}
+}
 
 ###############################################################################
