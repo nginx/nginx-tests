@@ -1513,6 +1513,12 @@ sub parse_frames {
 			$frame->{token} = substr($buf, $offset, 16);
 			$offset += 16;
 		}
+		if ($type == 25) {
+			$frame->{type} = 'RCID';
+			my ($len, $val) = parse_int(substr($buf, $offset));
+			$frame->{seqno} = $val;
+			$offset += $len;
+		}
 		if ($type == 26) {
 			$frame->{type} = 'PATH_CHALLENGE';
 			$frame->{data} = substr($buf, $offset, 8);
@@ -1792,6 +1798,9 @@ sub decrypt_aead {
 	return if !defined $plaintext;
 	Test::Nginx::log_core('||',
 		"pn = $pn, level = $level, length = " . length($plaintext));
+
+	$self->{last_dcid} = substr($buf, 1, length($self->{scid}))
+		if $level == 3;
 
 	$self->{pn}[1][$level] = $pn;
 	$self->{ack}[$level]{$pn} = -1;
