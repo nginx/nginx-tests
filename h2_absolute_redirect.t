@@ -46,7 +46,16 @@ http {
         absolute_redirect on;
         error_page 400 /return301;
 
+        large_client_header_buffers 2 64k;
+
         location / { }
+
+        location /long {
+            set $a $arg_a$arg_a$arg_a$arg_a;
+            set $b $a$a$a$a;
+            set $c $b$b$b$b;
+            return 301 /$c$arg_p;
+        }
 
         location /auto/ {
             proxy_pass http://127.0.0.1:8080;
@@ -110,7 +119,7 @@ EOF
 mkdir($t->testdir() . '/dir');
 mkdir($t->testdir() . '/dir sp');
 
-$t->run()->plan(23);
+$t->run()->plan(25);
 
 ###############################################################################
 
@@ -149,6 +158,15 @@ like(get('.', '/return301'), qr!Location: http://$ph:$p/redirect\x0d?$!m,
 like(get('host', '/return301/port'), qr!Location: http://host/redirect\x0d?$!m,
 	'port_in_redirect off');
 
+# the Location length limit is applied to the length that is encoded,
+# that is, after the "scheme://host:port" prefix has been prepended
+
+my $max = 127 + 2 ** 21 - 1;
+my $prefix = length("http://on:$p");
+
+is(length(location('on', $max - $prefix)), $max, 'long location');
+is(location('on', $max), undef, 'long location over limit');
+
 like(get('off', '/dir'), qr!Location: /dir/\x0d?$!m, 'off directory');
 like(get('off', '/i/dir'), qr!Location: /i/dir/\x0d?$!m, 'off directory alias');
 
@@ -182,6 +200,25 @@ like(get('off', '/auto%20%22%23%25%3C%3E%3F%5C%5E%60%7B%7C%7D'),
 }
 
 ###############################################################################
+
+# request a redirect to a relative Location of the given length;
+# the configured "set" chain repeats $arg_a 64 times, $arg_p pads
+
+sub location {
+	my ($host, $len) = @_;
+
+	my $uri = '/long?a=' . ('a' x 32768)
+		. '&p=' . ('a' x ($len - 64 * 32768 - 1));
+
+	my $s = Test::Nginx::HTTP2->new();
+	my $sid = $s->new_stream({ host => $host, path => $uri });
+	my $frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
+
+	my ($frame) = grep { defined $_->{headers} } @$frames;
+	return undef unless defined $frame;
+
+	return $frame->{headers}->{'location'};
+}
 
 sub get {
 	my ($host, $uri) = @_;
