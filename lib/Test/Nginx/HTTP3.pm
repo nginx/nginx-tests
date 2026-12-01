@@ -2465,7 +2465,7 @@ sub build_tlsext_quic_tp {
 	my $quic_tp_tlv = sub {
 		my ($id, $val) = @_;
 		$val = $opts->{$id} // $val;
-		$val = build_int($val) unless $id == 15;
+		$val = ref $val eq 'SCALAR' ? $$val : build_int($val) unless $id == 15;
 		$tp .= build_int($id) . pack("C*", length($val)) . $val;
 	};
 	$quic_tp_tlv->(1, 30000);
