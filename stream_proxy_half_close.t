@@ -39,7 +39,7 @@ stream {
     %%TEST_GLOBALS_STREAM%%
 
     server {
-        listen      127.0.0.1:8080;
+        listen      127.0.0.1:8090;
         proxy_pass  127.0.0.1:8081;
 
         proxy_half_close  on;
@@ -52,11 +52,11 @@ $t->run()->plan(2);
 
 ###############################################################################
 
-my ($s, $u) = pair(8080, 8081);
+my ($s, $u) = pair(8090, 8081);
 shutdown($u, 1);
 is(proxy($s, $u, 'SEE'), 'SEE', 'half close upstream');
 
-($s, $u) = pair(8080, 8081);
+($s, $u) = pair(8090, 8081);
 shutdown($s, 1);
 is(proxy($u, $s, 'SEE'), 'SEE', 'half close client');
 

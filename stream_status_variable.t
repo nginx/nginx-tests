@@ -43,7 +43,7 @@ stream {
     limit_conn_zone  $binary_remote_addr  zone=zone:1m;
 
     server {
-        listen      127.0.0.1:8080;
+        listen      127.0.0.1:8090;
         return      SEE-THIS;
         access_log  %%TESTDIR%%/200.log status;
     }
@@ -89,7 +89,7 @@ $t->run()->plan(6);
 
 ###############################################################################
 
-stream('127.0.0.1:' . port(8080))->read();
+stream('127.0.0.1:' . port(8090))->read();
 stream('127.0.0.1:' . port(8081))->read();
 stream('127.0.0.1:' . port(8082))->read();
 stream('127.0.0.1:' . port(8084))->read();

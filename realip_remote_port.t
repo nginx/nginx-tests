@@ -39,7 +39,7 @@ http {
     real_ip_header    X-Forwarded-For;
 
     server {
-        listen       127.0.0.1:8080;
+        listen       127.0.0.1:8081;
         server_name  localhost;
 
         location / {
@@ -56,7 +56,8 @@ $t->write_file('1', '');
 $t->run();
 
 plan(skip_all => 'no 127.0.0.1 on host')
-	if http_get('/') !~ /X-IP: 127.0.0.1/m;
+	if http_get('/', PeerAddr => '127.0.0.1:' . port(8081))
+		!~ /X-IP: 127.0.0.1/m;
 
 $t->plan(4);
 
@@ -77,14 +78,15 @@ like($data, qr/X-Real-Port: $sp/, 'realip redirect');
 ###############################################################################
 
 sub http_sp_get {
-	my $s = http_get(shift, start => 1);
+	my $s = http_get(shift, start => 1,
+		PeerAddr => '127.0.0.1:' . port(8081));
 	return ($s->sockport(), http_end($s));
 }
 
 sub http_sp_xff {
 	my ($url, $xff) = @_;
 
-	my $s = http(<<EOF, start => 1);
+	my $s = http(<<EOF, start => 1, PeerAddr => '127.0.0.1:' . port(8081));
 GET $url HTTP/1.0
 Host: localhost
 X-Forwarded-For: $xff

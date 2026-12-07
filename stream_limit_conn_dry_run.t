@@ -43,7 +43,7 @@ stream {
     access_log %%TESTDIR%%/test.log test;
 
     server {
-        listen      127.0.0.1:8080;
+        listen      127.0.0.1:8090;
         proxy_pass  127.0.0.1:8084;
         limit_conn  zone 1;
 
@@ -88,11 +88,11 @@ $t->run()->plan(9);
 
 ###############################################################################
 
-my ($p, $p1, $p2, $p3) = (port(8080), port(8081), port(8082), port(8083));
+my ($p, $p1, $p2, $p3) = (port(8090), port(8081), port(8082), port(8083));
 
 is(stream("127.0.0.1:$p")->io("GET /\n"), 'OK', 'passed');
 
-my $s = stream('127.0.0.1:' . port(8080));
+my $s = stream("127.0.0.1:$p");
 $s->write("GET");
 
 is(stream("127.0.0.1:$p1")->io("GET /\n"), '', 'rejected');

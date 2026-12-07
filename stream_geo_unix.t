@@ -66,7 +66,7 @@ stream {
     }
 
     server {
-        listen      127.0.0.1:8080;
+        listen      127.0.0.1:8090;
         proxy_pass  unix:%%TESTDIR%%/unix.sock;
     }
 }
@@ -78,7 +78,7 @@ $t->run();
 
 ###############################################################################
 
-my %data = stream('127.0.0.1:' . port(8080))->read() =~ /(\w+):(\w+)/g;
+my %data = stream('127.0.0.1:' . port(8090))->read() =~ /(\w+):(\w+)/g;
 is($data{geo}, 'none', 'geo unix');
 is($data{geor}, 'none', 'geo unix ranges');
 is($data{geora}, 'none', 'geo unix remote addr');

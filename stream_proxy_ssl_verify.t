@@ -42,7 +42,7 @@ stream {
     proxy_ssl_verify on;
 
     server {
-        listen      127.0.0.1:8080;
+        listen      127.0.0.1:8090;
         proxy_pass  127.0.0.1:8086;
 
         proxy_ssl_name example.com;
@@ -154,7 +154,7 @@ $t->run();
 
 # subjectAltName
 
-is(get(8080), 'OK', 'verify');
+is(get(8090), 'OK', 'verify');
 is(get(8081), 'OK', 'verify wildcard');
 isnt(get(8082), 'OK', 'verify fail');
 

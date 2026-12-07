@@ -64,7 +64,7 @@ stream {
     }
 
     map $server_port $var {
-        %%PORT_8080%%  "192.0.2.1";
+        %%PORT_8090%%  "192.0.2.1";
         %%PORT_8081%%  "10.0.0.1";
         %%PORT_8085%%  "10.11.2.1";
         %%PORT_8086%%  "loopback";
@@ -165,7 +165,7 @@ stream {
      }
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         return  "geo:$geo
                  geo_include:$geo_include
                  geo_delete:$geo_delete
@@ -225,7 +225,7 @@ $t->run()->plan(19);
 
 ###############################################################################
 
-my %data = stream('127.0.0.1:' . port(8080))->read() =~ /(\w+):(\w+)/g;
+my %data = stream('127.0.0.1:' . port(8090))->read() =~ /(\w+):(\w+)/g;
 is($data{geo}, 'loopback', 'geo');
 is($data{geo_include}, 'loopback', 'geo include');
 is($data{geo_delete}, 'world', 'geo delete');

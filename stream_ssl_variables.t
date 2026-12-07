@@ -44,7 +44,7 @@ stream {
     ssl_session_cache builtin;
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         listen  127.0.0.1:8443 ssl;
         return  $ssl_session_reused:$ssl_session_id:$ssl_cipher:$ssl_protocol;
     }
@@ -81,7 +81,7 @@ $t->run()->plan(6);
 
 my $s;
 
-is(stream('127.0.0.1:' . port(8080))->read(), ':::', 'no ssl');
+is(stream('127.0.0.1:' . port(8090))->read(), ':::', 'no ssl');
 
 $s = stream(
 	PeerAddr => '127.0.0.1:' . port(8443),

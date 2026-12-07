@@ -45,7 +45,7 @@ stream {
     ssl_certificate 1.example.com.crt;
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         return  $ssl_client_verify:$ssl_client_cert;
 
         ssl_verify_client on;
@@ -109,7 +109,7 @@ $t->run()->plan(10);
 
 ###############################################################################
 
-is(stream('127.0.0.1:' . port(8080))->read(), ':', 'plain connection');
+is(stream('127.0.0.1:' . port(8090))->read(), ':', 'plain connection');
 
 is(get(8081), '', 'no cert');
 is(get(8082, '1.example.com'), '', 'bad optional cert');

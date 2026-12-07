@@ -39,14 +39,14 @@ stream {
     %%TEST_GLOBALS_STREAM%%
 
     map $server_port $x {
-        %%PORT_8080%%             literal;
+        %%PORT_8090%%             literal;
         default                   default;
         ~(%%PORT_8082%%)          $1;
         ~(?P<ncap>%%PORT_8083%%)  $ncap;
     }
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         listen  127.0.0.1:8081;
         listen  127.0.0.1:8082;
         listen  127.0.0.1:8083;
@@ -65,7 +65,7 @@ $t->run()->plan(5);
 
 ###############################################################################
 
-is(stream('127.0.0.1:' . port(8080))->read(), 'literal', 'literal');
+is(stream('127.0.0.1:' . port(8090))->read(), 'literal', 'literal');
 is(stream('127.0.0.1:' . port(8081))->read(), 'default', 'default');
 is(stream('127.0.0.1:' . port(8082))->read(), port(8082), 'capture');
 is(stream('127.0.0.1:' . port(8083))->read(), port(8083), 'named capture');

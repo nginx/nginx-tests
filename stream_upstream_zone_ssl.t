@@ -53,7 +53,7 @@ stream {
     }
 
     server {
-        listen      127.0.0.1:8080;
+        listen      127.0.0.1:8090;
         proxy_pass  u;
         proxy_ssl_session_reuse off;
     }
@@ -121,8 +121,8 @@ $t->run();
 
 ###############################################################################
 
-is(stream('127.0.0.1:' . port(8080))->read(), '.', 'ssl');
-is(stream('127.0.0.1:' . port(8080))->read(), '.', 'ssl 2');
+is(stream('127.0.0.1:' . port(8090))->read(), '.', 'ssl');
+is(stream('127.0.0.1:' . port(8090))->read(), '.', 'ssl 2');
 
 is(stream('127.0.0.1:' . port(8081))->read(), '.', 'ssl session new');
 

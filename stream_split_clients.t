@@ -44,7 +44,7 @@ stream {
     }
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         return  $variant;
     }
 }
@@ -67,7 +67,7 @@ sub many {
 	my %dist;
 
 	for (1 .. $count) {
-		if (my $data = stream('127.0.0.1:' . port(8080))->read()) {
+		if (my $data = stream('127.0.0.1:' . port(8090))->read()) {
 			$dist{$data} = 0 unless defined $data;
 			$dist{$data}++;
 		}

@@ -46,6 +46,7 @@ http {
 
     server {
         listen       127.0.0.1:8080;
+        listen       127.0.0.1:8081;
         server_name  localhost;
 
         location /combined {
@@ -160,7 +161,7 @@ http_get('/varlog?logname=');
 http_get('/varlog?logname=0');
 http_get('/varlog?logname=filename');
 
-my $s = http('', start => 1);
+my $s = http('', PeerAddr => '127.0.0.1:' . port(8081), start => 1);
 my $addr = $s->sockhost();
 my $port = $s->sockport();
 my $saddr = $s->peerhost();

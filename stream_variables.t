@@ -40,7 +40,7 @@ stream {
     %%TEST_GLOBALS_STREAM%%
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         return  $connection:$nginx_version:$hostname:$pid:$bytes_sent;
     }
 
@@ -85,7 +85,7 @@ $t->try_run('no inet6 support')->plan(8);
 ###############################################################################
 
 my $hostname = lc hostname();
-like(stream('127.0.0.1:' . port(8080))->read(),
+like(stream('127.0.0.1:' . port(8090))->read(),
 	qr/^\d+:[\d.]+:$hostname:\d+:0$/, 'vars');
 
 my $dport = port(8081);

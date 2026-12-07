@@ -43,7 +43,7 @@ stream {
     proxy_protocol  on;
 
     server {
-        listen          127.0.0.1:8080;
+        listen          127.0.0.1:8090;
         proxy_pass      127.0.0.1:8081;
     }
 
@@ -83,7 +83,7 @@ $t->waitforsocket('127.0.0.1:' . port(8083));
 
 ###############################################################################
 
-my $dp = port(8080);
+my $dp = port(8090);
 
 my %r = pp_get('test', '127.0.0.1:' . $dp);
 is($r{'data'}, "PROXY TCP4 127.0.0.1 127.0.0.1 $r{'sp'} $dp" . CRLF . 'test',

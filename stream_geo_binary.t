@@ -48,7 +48,7 @@ stream {
     }
 
     server {
-        listen  127.0.0.1:8080;
+        listen  127.0.0.1:8090;
         return  "geo_base_create:$geo_base_create
                  geo_base_include:$geo_base_include";
     }
@@ -65,7 +65,7 @@ $t->run()->plan(2);
 
 ###############################################################################
 
-my %data = stream('127.0.0.1:' . port(8080))->read() =~ /(\w+):(\w+)/g;
+my %data = stream('127.0.0.1:' . port(8090))->read() =~ /(\w+):(\w+)/g;
 is($data{geo_base_create}, 'loopback', 'geo binary base create');
 is($data{geo_base_include}, 'loopback', 'geo binary base include');
 
