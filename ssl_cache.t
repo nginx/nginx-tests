@@ -139,6 +139,8 @@ $t->write_file('certserial', '1000');
 $t->write_file('certindex', '');
 
 foreach my $name ('1.example.com', '2.example.com') {
+	$t->write_file("$name.ext", "subjectAltName = DNS:$name\n");
+
 	system('openssl req -new '
 		. "-config $d/openssl.conf -subj /CN=$name/ "
 		. "-out $d/$name.csr -keyout $d/$name.key "
@@ -147,7 +149,7 @@ foreach my $name ('1.example.com', '2.example.com') {
 
 	system("openssl ca -batch -config $d/ca.conf "
 		. "-keyfile $d/root.key -cert $d/root.crt "
-		. "-subj /CN=$name/ -in $d/$name.csr -out $d/$name.crt "
+		. "-extfile $d/$name.ext -in $d/$name.csr -out $d/$name.crt "
 		. ">>$d/openssl.out 2>&1") == 0
 		or die "Can't sign certificate for $name: $!\n";
 }
