@@ -124,14 +124,9 @@ default_md = sha256
 policy = myca_policy
 serial = $d/certserial
 default_days = 1
-x509_extensions = myca_extensions
 
 [ myca_policy ]
 commonName = supplied
-
-[ myca_extensions ]
-basicConstraints = critical,CA:TRUE
-keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 EOF
 
 foreach my $name ('root') {
@@ -153,15 +148,23 @@ foreach my $name ('int', 'end') {
 $t->write_file('certserial', '1000');
 $t->write_file('certindex', '');
 
+foreach my $name ('int', 'end') {
+	$t->write_file("$name.ext", <<EOF);
+basicConstraints = critical,CA:TRUE
+keyUsage = critical, digitalSignature, cRLSign, keyCertSign
+subjectAltName = DNS:$name
+EOF
+}
+
 system("openssl ca -batch -config $d/ca.conf "
 	. "-keyfile $d/root.key -cert $d/root.crt "
-	. "-subj /CN=int/ -in $d/int.csr -out $d/int.crt "
+	. "-extfile $d/int.ext -in $d/int.csr -out $d/int.crt "
 	. ">>$d/openssl.out 2>&1") == 0
 	or die "Can't sign certificate for int: $!\n";
 
 system("openssl ca -batch -config $d/ca.conf "
 	. "-keyfile $d/int.key -cert $d/int.crt "
-	. "-subj /CN=end/ -in $d/end.csr -out $d/end.crt "
+	. "-extfile $d/end.ext -in $d/end.csr -out $d/end.crt "
 	. ">>$d/openssl.out 2>&1") == 0
 	or die "Can't sign certificate for end: $!\n";
 
