@@ -164,7 +164,7 @@ sub initial {
 }
 
 sub handshake {
-	my ($self) = @_;
+	my ($self, %extra) = @_;
 	my $buf = '';
 
 	$self->read_tls_message(\$buf, \&parse_tls_server_hello) or return;
@@ -257,6 +257,8 @@ sub handshake {
 	Test::Nginx::log_core('||',
 		"resumption = " . unpack("H*", $self->{rms_prk}));
 
+	return 1 if $extra{no_finished};
+
 	my $crypto = build_crypto($finished);
 	$self->raw_write($crypto, 2);
 }
@@ -271,11 +273,11 @@ sub DESTROY {
 }
 
 sub ping {
-	my ($self, $level, $pad) = @_;
+	my ($self, $level, $pad, $pn) = @_;
 	$level = 3 if !defined $level;
 	$pad = 4 if !defined $pad;
 	my $frame = "\x01" . "\x00" x ($pad - 1);
-	$self->raw_write($frame, $level);
+	$self->raw_write($frame, $level, $pn);
 }
 
 sub reset_stream {
@@ -1345,14 +1347,14 @@ sub dehuff {
 }
 
 sub raw_write {
-	my ($self, $message, $level) = @_;
+	my ($self, $message, $level, $pn) = @_;
 	$level = 3 if !defined $level;
 
 	if ($self->{chaining}) {
-		return add_chain($self, $message, $level);
+		return add_chain($self, $message, $level, $pn);
 	}
 
-	$self->{socket}->syswrite($self->encrypt_aead($message, $level));
+	$self->{socket}->syswrite($self->encrypt_aead($message, $level, $pn));
 }
 
 sub start_chain {
@@ -1362,9 +1364,11 @@ sub start_chain {
 }
 
 sub add_chain {
-	my ($self, $buf, $level) = @_;
+	my ($self, $buf, $level, $pn) = @_;
 
-	if ($self->{chained_buf}{$level}) {
+	if (defined $pn) {
+		push @{$self->{chained_pkts}[$level]}, [$buf, $level, $pn];
+	} elsif ($self->{chained_buf}{$level}) {
 		$self->{chained_buf}{$level} .= $buf;
 	} else {
 		$self->{chained_buf}{$level} = $buf;
@@ -1375,12 +1379,23 @@ sub send_chain {
 	my ($self) = @_;
 
 	undef $self->{chaining};
-	my $buf = join '', map {
-		$self->encrypt_aead($self->{chained_buf}{$_}, $_)
-			if defined $self->{chained_buf}{$_}
-	} 0 .. 3;
-	$self->{socket}->syswrite($buf) if $buf;
+
+	# a short header packet extends to the end of a datagram
+
+	my @buf = ('');
+	for my $level (0 .. 3) {
+		my @pkts = @{$self->{chained_pkts}[$level] || []};
+		unshift @pkts, [$self->{chained_buf}{$level}, $level]
+			if defined $self->{chained_buf}{$level};
+
+		for (@pkts) {
+			$buf[-1] .= $self->encrypt_aead(@$_);
+			push @buf, '' if $level == 3;
+		}
+	}
+	$self->{socket}->syswrite($_) for grep { length } @buf;
 	undef $self->{chained_buf};
+	undef $self->{chained_pkts};
 }
 
 ###############################################################################
@@ -1593,6 +1608,7 @@ sub handle_frames {
 		}
 
 		for my $num (map { $_->[0] .. $_->[1] } @ranges) {
+			$self->{acked}[$level]{$num} = 1;
 			for my $pn (keys %$ack) {
 				delete $ack->{$pn} if $ack->{$pn} == $num;
 			}
@@ -1838,7 +1854,7 @@ sub encrypt_aead_f {
 }
 
 sub encrypt_aead {
-	my ($self, $payload, $level) = @_;
+	my ($self, $payload, $level, $pn) = @_;
 
 	if ($level == 0) {
 		my $padding = 1200 - length($payload);
@@ -1846,7 +1862,7 @@ sub encrypt_aead {
 		$payload = $payload . pack("x$padding");
 	}
 
-	my $pn = ++$self->{pn}[0][$level];
+	$pn = ++$self->{pn}[0][$level] unless defined $pn;
 	my $ad = pack("C", $level == 3
 		? 0x40 | ($self->{key_phase} << 2)
 		: 0xc + $level << 4) | "\x03";
