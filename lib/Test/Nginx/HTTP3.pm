@@ -2466,10 +2466,13 @@ sub build_tlsext_key_share {
 sub build_tlsext_quic_tp {
 	my ($scid, $opts) = @_;
 	my $tp = '';
+	my %sent;
 	my $quic_tp_tlv = sub {
 		my ($id, $val) = @_;
+		$sent{$id} = 1;
 		$val = $opts->{$id} // $val;
-		$val = build_int($val) unless $id == 15;
+		$val = ref $val eq 'SCALAR' ? $$val : build_int($val)
+			unless $id == 15;
 		$tp .= build_int($id) . pack("C*", length($val)) . $val;
 	};
 	$quic_tp_tlv->(1, 30000);
@@ -2478,6 +2481,8 @@ sub build_tlsext_quic_tp {
 	$quic_tp_tlv->(7, 262144);
 	$quic_tp_tlv->(9, 100);
 	$quic_tp_tlv->(15, $scid);
+	$quic_tp_tlv->($_)
+		for grep { !$sent{$_} } sort { $a <=> $b } keys %{$opts || {}};
 	pack('n2', 57, length($tp)) . $tp;
 }
 
