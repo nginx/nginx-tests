@@ -1761,6 +1761,10 @@ sub decrypt_aead {
 		: (0, length($buf) - $offpn);
 	$offpn += $len;
 
+	# keys might not be available yet, e.g. in probe mode
+
+	return unless $self->{keys}[$level] && $self->{keys}[$level]{r};
+
 	my $sample = substr($buf, $offpn + 4, 16);
 	my ($ad, $pnl, $pn) = $self->decrypt_ad($buf,
 		$self->{keys}[$level]{r}{hp}, $sample, $offpn, $level);
