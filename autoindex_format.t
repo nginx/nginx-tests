@@ -23,7 +23,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http autoindex symlink/)->plan(37)
+my $t = Test::Nginx->new()->has(qw/http autoindex symlink/)->plan(38)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -70,6 +70,7 @@ symlink("$d/test-file", "$d/test-file-link");
 $t->write_file('test-\'-quote', '');
 $t->write_file('test-"-double', '');
 $t->write_file('test-<>-angle', '');
+$t->write_file("test-\x01-control", '');
 
 mkdir($d . '/utf8');
 $t->write_file('utf8/test-utf8-' . ("\xd1\x84" x 3), '');
@@ -109,6 +110,7 @@ unlike($data, qr!size="\d+"!, 'xml dir link size');
 like($r, qr!<file.*?>test-\'-quote</file>!, 'xml quote');
 like($r, qr!<file.*?>test-\&quot;-double</file>!, 'xml double');
 like($r, qr!<file.*?>test-&lt;&gt;-angle</file>!, 'xml angle');
+like($r, qr!<file.*?>test-\xef\xbf\xbd-control</file>!, 'xml control');
 
 
 $r = http_get('/json/');
