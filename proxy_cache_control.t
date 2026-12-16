@@ -22,7 +22,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)->plan(22);
+my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)->plan(25);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -194,6 +194,22 @@ http {
             add_header Cache-Control foo-s-maxage=60;
             return 204;
         }
+
+        location /cache-control-extension-quoted {
+            add_header Cache-Control 'foo="a, max-age=60, b"';
+            return 204;
+        }
+
+        location /cache-control-private-semicolon {
+            add_header Cache-Control "private; max-age=60";
+            add_header Expires "Thu, 31 Dec 2037 23:55:55 GMT";
+            return 204;
+        }
+
+        location /cache-control-max-age-space {
+            add_header Cache-Control "max-age = 60";
+            return 204;
+        }
     }
 }
 
@@ -274,8 +290,20 @@ like(get('/cache-control-extension-max-age'), qr/MISS/,
 	'cache-control extension max-age');
 like(get('/cache-control-extension-s-maxage'), qr/MISS/,
 	'cache-control extension s-maxage');
+like(get('/cache-control-extension-quoted'), qr/MISS/,
+	'cache-control extension quoted');
 
 }
+
+# directives that prohibit caching are honored in a malformed list as well
+
+like(get('/cache-control-private-semicolon'), qr/MISS/,
+	'cache-control private with semicolon');
+
+# whitespace is not allowed around "=" in a directive
+
+like(get('/cache-control-max-age-space'), qr/MISS/,
+	'cache-control max-age with space');
 
 ###############################################################################
 
