@@ -27,7 +27,7 @@ plan(skip_all => '127.0.0.20 local address required')
 	unless defined IO::Socket::INET->new( LocalAddr => '127.0.0.20' );
 
 my $t = Test::Nginx->new()->has(qw/http http_v3 cryptx/)
-	->has_daemon('openssl')->plan(12);
+	->has_daemon('openssl')->plan(13);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -291,6 +291,55 @@ is($frame->{headers}{'x-ip'}, '127.0.0.20', 'next request after retire');
 $frames = $s->read(all => [{ sid => $s->new_stream(), fin => 1 }]);
 ($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
 is($frame->{headers}{'x-ip'}, '127.0.0.20', 'remote addr stable');
+
+}
+
+
+# test that the backup path is kept when its client id is retired while
+# the new path is being validated, so the connection reverts to the backup
+# path when validation fails (RFC 9000, 9.3.2); the new path challenges
+# are left unanswered, validation fails after all retries
+
+SKIP: {
+skip 'long test', 1 unless $ENV{TEST_NGINX_UNSAFE};
+
+$s = Test::Nginx::HTTP3->new();
+$s->new_connection_id(1, 0, "connection_id_1", "reset_token_0001");
+
+$frames = $s->read(all => [{ type => 'NCID' }]);
+($frame) = grep { $_->{type} eq "NCID" } @$frames;
+
+$sock1 = $s->{socket};
+$s->{socket} = IO::Socket::INET->new(
+	Proto => "udp",
+	LocalAddr => '127.0.0.20',
+	PeerAddr => '127.0.0.1:' . port(8980),
+);
+$s->{scid} = "connection_id_1";
+$s->{dcid} = $frame->{cid};
+$s->ping();
+
+$s->read(all => [{ type => 'PATH_CHALLENGE' }]);
+
+# seq 2 with retire prior to 1 retires seq 0 of the backup path
+
+$s->new_connection_id(2, 1, "connection_id_2", "reset_token_0002");
+
+# validation of the new path fails after 1 + 2 + 4 seconds
+
+select undef, undef, undef, 8;
+
+$s->{socket} = $sock1;
+$s->{scid} = "connection_id_2";
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+$frames = $s->read(all => [{ sid => $s->new_stream(), fin => 1 }], wait => 3);
+($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
+is($frame->{headers}{'x-ip'}, '127.0.0.1', 'backup path kept after retire');
+
+}
 
 }
 
