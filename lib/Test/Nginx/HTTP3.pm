@@ -2077,11 +2077,12 @@ sub build_ack {
 	for my $next (@keys) {
 		if ($next == $min - 1) {
 			$min = $next;
-			next if $next != $keys[-1];
+			next;
 		}
 		push @acks, $max, $min;
 		$min = $max = $next;
 	}
+	push @acks, $max, $min;
 
 	($max, $min) = splice @acks, 0, 2;
 	my $ranges = @acks / 2;
