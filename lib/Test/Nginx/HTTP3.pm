@@ -301,8 +301,7 @@ sub new_connection_id {
 
 sub path_challenge {
 	my ($self, $data) = @_;
-	my $frame = "\x1a" . $data;
-	$self->raw_write($frame);
+	$self->raw_write(build_path_challenge($data));
 }
 
 sub path_response {
@@ -2073,6 +2072,11 @@ sub ext_transport_parameters {
 sub build_cc {
 	my ($code, $reason) = @_;
 	"\x1d" . build_int($code) . build_int(length($reason)) . $reason;
+}
+
+sub build_path_challenge {
+	my ($data) = @_;
+	"\x1a" . $data;
 }
 
 sub build_ack {
