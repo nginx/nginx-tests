@@ -23,7 +23,7 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()->has(qw/http http_v3 cryptx/)
-	->has_daemon('openssl')->plan(14)
+	->has_daemon('openssl')->plan(18)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -86,6 +86,13 @@ local $TODO = 'not yet' unless $t->has_version('1.31.12');
 
 is(get_error(1 => \($nonminimal . "\x00")), 8,
 	'integer transport param with trailing bytes');
+
+my $streams = 1 << 60;
+
+is(get_error(8 => $streams + 1), 8, 'initial_max_streams_bidi above 2^60');
+is(get_error(9 => $streams + 1), 8, 'initial_max_streams_uni above 2^60');
+ok(get(8 => $streams), 'initial_max_streams_bidi 2^60');
+is(get_error(8 => [100, 100]), 8, 'duplicate transport param');
 
 }
 
