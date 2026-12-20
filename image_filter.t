@@ -27,7 +27,7 @@ select STDOUT; $| = 1;
 eval { require GD; };
 plan(skip_all => 'GD not installed') if $@;
 
-my $t = Test::Nginx->new()->has(qw/http proxy map image_filter/)->plan(40)
+my $t = Test::Nginx->new()->has(qw/http proxy map image_filter/)->plan(43)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -180,6 +180,14 @@ $t->write_file('gif', $im->gif);
 $t->write_file('png', $im->png);
 $t->write_file('txt', 'SEE-THIS');
 
+$im = new GD::Image(65536, 2);
+$im->colorAllocate(255, 255, 255);
+$t->write_file('wide', $im->png);
+
+$im = new GD::Image(2, 65536);
+$im->colorAllocate(255, 255, 255);
+$t->write_file('tall', $im->png);
+
 $t->run_daemon(\&http_daemon, $t);
 $t->run()->waitforsocket('127.0.0.1:' . port(8081));
 
@@ -203,6 +211,15 @@ TODO: {
 local $TODO = 'not yet' unless $t->has_version('1.31.4');
 
 is(http_get_body('/proxy_size/png/16'), '{}' . CRLF, 'size truncated');
+
+}
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+like(http_get('/size/wide'), qr/"width": 65536/, 'size png wide');
+like(http_get('/size/tall'), qr/"height": 65536/, 'size png tall');
+is(png_size('/resize/wide'), '10 1', 'resize png wide');
 
 }
 
@@ -272,6 +289,10 @@ isnt(http_get('/proxy_buffer/jpeg'), undef, 'small buffer proxy');
 
 sub gif_size {
 	join ' ', unpack("x6v2", http_get_body(@_));
+}
+
+sub png_size {
+	join ' ', unpack("x16N2", http_get_body(@_));
 }
 
 sub http_get_body {
