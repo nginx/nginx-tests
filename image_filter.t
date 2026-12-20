@@ -27,7 +27,7 @@ select STDOUT; $| = 1;
 eval { require GD; };
 plan(skip_all => 'GD not installed') if $@;
 
-my $t = Test::Nginx->new()->has(qw/http proxy map image_filter/)->plan(43)
+my $t = Test::Nginx->new()->has(qw/http proxy map image_filter/)->plan(46)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -180,6 +180,19 @@ $t->write_file('gif', $im->gif);
 $t->write_file('png', $im->png);
 $t->write_file('txt', 'SEE-THIS');
 
+# a marker without parameters, and a frame header of 16 x 16 in the
+# bytes after a comment, each before the frame header of the image
+
+$t->write_file('jpeg_tem', "\xff\xd8\xff\x01" . substr($im->jpeg, 2));
+$t->write_file('jpeg_com', "\xff\xd8\xff\xfe\x00\x03\xff"
+	. pack("CnCn2C10", 0xc0, 17, 8, 16, 16, 3, 1, 0x22, 0, 2, 0x11, 1,
+	3, 0x11, 1) . substr($im->jpeg, 2));
+
+# a chunk with 16 x 16 before the image header
+
+$t->write_file('png_chunk', substr($im->png, 0, 8)
+	. pack("NA4N3", 8, 'prVt', 16, 16, 0x9dc34f99) . substr($im->png, 8));
+
 $im = new GD::Image(65536, 2);
 $im->colorAllocate(255, 255, 255);
 $t->write_file('wide', $im->png);
@@ -220,6 +233,10 @@ local $TODO = 'not yet' unless $t->has_version('1.31.12');
 like(http_get('/size/wide'), qr/"width": 65536/, 'size png wide');
 like(http_get('/size/tall'), qr/"height": 65536/, 'size png tall');
 is(png_size('/resize/wide'), '10 1', 'resize png wide');
+
+like(http_get('/size/jpeg_tem'), qr/"width": 100/, 'size jpeg marker');
+like(http_get('/size/jpeg_com'), qr/"width": 100/, 'size jpeg comment');
+is(http_get_body('/size/png_chunk'), '{}' . CRLF, 'size png chunk');
 
 }
 

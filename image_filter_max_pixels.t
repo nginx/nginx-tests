@@ -91,10 +91,15 @@ $t->write_file('jpeg', $im->jpeg);
 $t->write_file('gif', $im->gif);
 $t->write_file('png', $im->png);
 
+# a chunk with 16 x 16 before the image header
+
+$t->write_file('png_chunk', substr($im->png, 0, 8)
+	. pack("NA4N3", 8, 'prVt', 16, 16, 0x9dc34f99) . substr($im->png, 8));
+
 $im = GD::Image->newTrueColor(100, 120);
 $t->write_file('webp', $im->can('webp') ? $im->webp : '');
 
-$t->try_run('no image_filter_max_pixels')->plan(10);
+$t->try_run('no image_filter_max_pixels')->plan(11);
 
 ###############################################################################
 
@@ -112,6 +117,7 @@ like(http_get('/resize/webp'), qr/415 Unsupported/, 'webp');
 like(http_get('/rotate/gif'), qr/415 Unsupported/, 'rotate');
 
 is(gif_size('/exact/gif'), '10 12', 'not exceeded');
+like(http_get('/exact/png_chunk'), qr/415 Unsupported/, 'unknown size');
 is(gif_size('/off/gif'), '10 12', 'off');
 
 # the limit applies only to images that are decoded
