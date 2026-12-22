@@ -75,6 +75,7 @@ sub init {
 	$self->{key_phase} = 0;
 	$self->{pn} = [[-1, -1, -1, -1], [-1, -1, -1, -1]];
 	$self->{crypto_in} = [[],[],[],[]];
+	$self->{nst_off} = 0;
 	$self->{stream_in} = [];
 	$self->{frames_in} = [];
 	$self->{frames_incomplete} = [];
@@ -2367,13 +2368,14 @@ sub parse_tls_finished {
 
 sub parse_tls_nst {
 	my ($self) = @_;
-	my $buf = $self->{crypto_in}[3][0][2] if $self->{crypto_in}[3][0];
-	return 0 if !$buf;
-	my $off = 0;
+	my $crypto = $self->{crypto_in}[3][0];
+	return 0 if !$crypto || $crypto->[0] != 0;
+	my $buf = $crypto->[2];
+	my $off = $self->{nst_off};
 	my $content;
 
 	while ($off < length($buf)) {
-		return 0 if length($buf) < 4;
+		return 0 if length($buf) < $off + 4;
 		my $type = unpack("C", substr($buf, $off, 1));
 		my $len = unpack("n", substr($buf, $off + 2, 2));
 		$content = substr($buf, $off + 4, $len);
@@ -2381,7 +2383,7 @@ sub parse_tls_nst {
 		$self->{tlsm}{nst} .= substr($buf, $off, 4) . $content;
 		$self->save_session_tickets(substr($buf, $off, 4) . $content);
 		$off += 4 + $len;
-		substr($self->{crypto_in}[3][0][2], 0, $off) = '';
+		$self->{nst_off} = $off;
 	}
 }
 
