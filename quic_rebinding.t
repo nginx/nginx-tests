@@ -12,6 +12,8 @@ use strict;
 
 use Test::More;
 
+use IO::Select;
+
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
@@ -27,7 +29,7 @@ plan(skip_all => '127.0.0.20 local address required')
 	unless defined IO::Socket::INET->new( LocalAddr => '127.0.0.20' );
 
 my $t = Test::Nginx->new()->has(qw/http http_v3 cryptx/)
-	->has_daemon('openssl')->plan(15);
+	->has_daemon('openssl')->plan(17);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -74,6 +76,7 @@ foreach my $name ('localhost') {
 }
 
 $t->write_file('index.html', '');
+$t->write_file('big.html', 'x' x 2000000);
 $t->run();
 
 ###############################################################################
@@ -281,6 +284,60 @@ is($s->{last_dcid} // '', 'connection_id_ghi',
 
 undef $s;
 
+# A CONNECTION_CLOSE frame is a non-probing frame, so receiving it from a new
+# address looks like NAT rebinding.  However, the server enters the draining
+# state, where it must not send any packets, including PATH_CHALLENGE.
+
+$s = Test::Nginx::HTTP3->new();
+$s->new_connection_id(1, 0, "connection_id_abc", "reset_token_0001");
+$frames = $s->read(all => [{ type => 'NCID' }]);
+
+$s->{socket} = IO::Socket::INET->new(
+	Proto => "udp",
+	LocalAddr => '127.0.0.20',
+	PeerAddr => '127.0.0.1:' . port(8980));
+
+$s->{frames_in} = [];
+$s->raw_write(Test::Nginx::HTTP3::build_cc(0, "bye"));
+
+$frames = $s->read(all => [{ type => 'PATH_CHALLENGE' }], wait => 1);
+($frame) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+ok(!defined $frame, 'no path validation in draining state');
+
+}
+
+undef $s;
+
+# An ACK received along with CONNECTION_CLOSE frees the congestion window,
+# which used to let the remaining response data out before the connection
+# was closed.  Also, PATH_CHALLENGE that follows CONNECTION_CLOSE in the
+# same packet is not responded to.  A large max_ack_delay defers PTO probes
+# past the client's packet.
+
+$s = Test::Nginx::HTTP3->new(8980, opts => { 11 => 1000 });
+$s->{send_ack} = 0;
+$s->new_stream({ path => '/big.html' });
+$s->read(all => [{ type => 'HEADERS' }]);
+$s->read(all => [{ type => 'DATA' }], wait => 0.2);
+
+my %ack = map { $_ => 1 } 0 .. $s->{pn}[1][3];
+$s->raw_write(Test::Nginx::HTTP3::build_ack(\%ack)
+	. Test::Nginx::HTTP3::build_cc(0, "bye")
+	. Test::Nginx::HTTP3::build_path_challenge("12345678"));
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+is(drain($s, 1), 0, 'no packets after ACK with CONNECTION_CLOSE');
+
+}
+
+undef $s;
+
 # When the active path fails validation, the backup path is restored and the
 # connection address follows it.  The backup path is validated first, which
 # is waited for in the log.  The new path is validated once with a
@@ -396,6 +453,19 @@ sub validated {
 	my ($t) = @_;
 
 	return scalar(() = $t->read_file('error.log') =~ /successfully validated/g);
+}
+
+sub drain {
+	my ($s, $wait) = @_;
+	my $sel = IO::Select->new($s->{socket});
+	my $n = 0;
+
+	while ($sel->can_read($wait)) {
+		$s->{socket}->sysread(my $buf, 65536) or last;
+		$n++;
+	}
+
+	return $n;
 }
 
 ###############################################################################
