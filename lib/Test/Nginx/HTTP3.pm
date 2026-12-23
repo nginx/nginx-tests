@@ -2478,9 +2478,9 @@ sub build_tlsext_quic_tp {
 	my $tp = '';
 	my %sent;
 	my $quic_tp_tlv = sub {
-		my ($id, $val) = @_;
+		my ($id, $val, $resolved) = @_;
 		$sent{$id} = 1;
-		$val = $opts->{$id} // $val;
+		$val = $opts->{$id} // $val unless $resolved;
 		$val = ref $val eq 'SCALAR' ? $$val : build_int($val)
 			unless $id == 15;
 		$tp .= build_int($id) . pack("C*", length($val)) . $val;
@@ -2491,8 +2491,12 @@ sub build_tlsext_quic_tp {
 	$quic_tp_tlv->(7, 262144);
 	$quic_tp_tlv->(9, 100);
 	$quic_tp_tlv->(15, $scid);
-	$quic_tp_tlv->($_)
-		for grep { !$sent{$_} } sort { $a <=> $b } keys %{$opts || {}};
+	for my $id (grep { !$sent{$_} } sort { $a <=> $b } keys %{$opts || {}}) {
+		my $val = $opts->{$id};
+		$val = [ $val ] unless ref $val eq 'ARRAY';
+		# an array is emitted as several values for the same parameter
+		$quic_tp_tlv->($id, $_, 1) for @$val;
+	}
 	pack('n2', 57, length($tp)) . $tp;
 }
 
