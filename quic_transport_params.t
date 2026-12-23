@@ -89,6 +89,10 @@ is(get_error(1 => \($nonminimal . "\x00")), 8,
 
 }
 
+TODO: {
+local $TODO = 'not yet'
+	if $t->has_feature('openssl:3.5') and not $t->has_version('1.31.11');
+
 is(get_error(1 => \"\x40"), 8, 'integer transport param truncated');
 
 # invalid values
@@ -106,6 +110,8 @@ is(get_error(0 => \'x'), 8, 'original_destination_connection_id');
 is(get_error(2 => \('x' x 16)), 8, 'stateless_reset_token');
 is(get_error(13 => \'x'), 8, 'preferred_address');
 is(get_error(16 => \'x'), 8, 'retry_source_connection_id');
+
+}
 
 ###############################################################################
 
