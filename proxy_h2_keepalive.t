@@ -412,9 +412,13 @@ sub http_daemon {
 					{ name => 'content-length',
 						value => 10 },
 				]}, $sid);
+
+				$c->start_chain();
 				$c->h2_body('0123456789');
 
 				$c->h2_goaway(0, $sid, 0);
+				$c->send_chain();
+
 				last;
 
 			} elsif ($uri =~ m/control/) {
@@ -471,9 +475,13 @@ sub http_daemon {
 					{ name => 'x-connection',
 						value => $ccount, mode => 2 },
 				]}, $sid);
+
+				$c->start_chain();
 				$c->h2_body("Oops, '$uri' not found");
 
 				$c->h2_goaway(0, $sid, 0);
+				$c->send_chain();
+
 				last;
 			}
 		}
