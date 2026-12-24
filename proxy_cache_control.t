@@ -22,7 +22,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)->plan(20);
+my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)->plan(24);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -178,6 +178,18 @@ http {
             return 204;
         }
 
+        location /s-maxage-before-max-age {
+            add_header Cache-Control s-maxage=1;
+            add_header Cache-Control max-age=60;
+            return 204;
+        }
+
+        location /s-maxage-after-max-age {
+            add_header Cache-Control max-age=60;
+            add_header Cache-Control s-maxage=1;
+            return 204;
+        }
+
         location /set-cookie {
             add_header Set-Cookie foo;
             add_header Expires "Thu, 01 Jan 1970 00:00:01 GMT";
@@ -253,6 +265,24 @@ like(get('/extension-after-x-accel-expires'),
 # Set-Cookie is considered when caching with Cache-Control
 
 like(get('/set-cookie'), qr/MISS/, 'set-cookie not cached');
+
+# "s-maxage" is preferred over "max-age" in any Cache-Control line
+
+like(get('/s-maxage-before-max-age'), qr/HIT/, 's-maxage before max-age');
+like(get('/s-maxage-after-max-age'), qr/HIT/, 's-maxage after max-age');
+
+select undef, undef, undef, 2.1;
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+like(http_get('/s-maxage-before-max-age'), qr/EXPIRED/,
+	's-maxage before max-age expired');
+
+}
+
+like(http_get('/s-maxage-after-max-age'), qr/EXPIRED/,
+	's-maxage after max-age expired');
 
 ###############################################################################
 
