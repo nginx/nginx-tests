@@ -22,7 +22,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)->plan(20);
+my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)->plan(29);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -184,6 +184,55 @@ http {
             add_header Cache-control max-age=60;
             return 204;
         }
+
+        location /cache-control-extension-max-age {
+            add_header Cache-Control x-max-age=60;
+            return 204;
+        }
+
+        location /cache-control-extension-s-maxage {
+            add_header Cache-Control foo-s-maxage=60;
+            return 204;
+        }
+
+        location /cache-control-extension-quoted {
+            add_header Cache-Control 'foo="a, max-age=60, b"';
+            return 204;
+        }
+
+        location /cache-control-private-semicolon {
+            add_header Cache-Control "private; max-age=60";
+            add_header Expires "Thu, 31 Dec 2037 23:55:55 GMT";
+            return 204;
+        }
+
+        location /cache-control-max-age-space {
+            add_header Cache-Control "max-age = 60";
+            return 204;
+        }
+
+        location /cache-control-extension-stale {
+            add_header Cache-Control x-stale-while-revalidate=2145902155;
+            add_header X-Accel-Expires @1;
+            return 204;
+        }
+
+        location /cache-control-max-age-zero-semicolon {
+            add_header Cache-Control "public; max-age=0";
+            add_header Expires "Thu, 31 Dec 2037 23:55:55 GMT";
+            return 204;
+        }
+
+        location /cache-control-max-age-invalid-semicolon {
+            add_header Cache-Control "public; max-age=foo";
+            add_header Expires "Thu, 31 Dec 2037 23:55:55 GMT";
+            return 204;
+        }
+
+        location /cache-control-s-maxage-zero-semicolon {
+            add_header Cache-Control "max-age=60; s-maxage=0";
+            return 204;
+        }
     }
 }
 
@@ -253,6 +302,42 @@ like(get('/extension-after-x-accel-expires'),
 # Set-Cookie is considered when caching with Cache-Control
 
 like(get('/set-cookie'), qr/MISS/, 'set-cookie not cached');
+
+# extension directives that merely contain a standard directive name are
+# not treated as the standard freshness directive
+
+TODO: {
+local $TODO = 'not yet';
+
+like(get('/cache-control-extension-max-age'), qr/MISS/,
+	'cache-control extension max-age');
+like(get('/cache-control-extension-s-maxage'), qr/MISS/,
+	'cache-control extension s-maxage');
+like(get('/cache-control-extension-quoted'), qr/MISS/,
+	'cache-control extension quoted');
+like(get('/cache-control-extension-stale'), qr/EXPIRED/,
+	'cache-control extension stale-while-revalidate');
+
+}
+
+# directives that prohibit caching are honored in a malformed list as well
+
+like(get('/cache-control-private-semicolon'), qr/MISS/,
+	'cache-control private with semicolon');
+
+# whitespace is not allowed around "=" in a directive
+
+like(get('/cache-control-max-age-space'), qr/MISS/,
+	'cache-control max-age with space');
+
+# a zero or invalid lifetime is honored in a malformed list as well
+
+like(get('/cache-control-max-age-zero-semicolon'), qr/MISS/,
+	'cache-control max-age zero with semicolon');
+like(get('/cache-control-max-age-invalid-semicolon'), qr/MISS/,
+	'cache-control max-age invalid with semicolon');
+like(get('/cache-control-s-maxage-zero-semicolon'), qr/MISS/,
+	'cache-control s-maxage zero with semicolon');
 
 ###############################################################################
 
