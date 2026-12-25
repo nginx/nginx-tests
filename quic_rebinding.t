@@ -27,7 +27,7 @@ plan(skip_all => '127.0.0.20 local address required')
 	unless defined IO::Socket::INET->new( LocalAddr => '127.0.0.20' );
 
 my $t = Test::Nginx->new()->has(qw/http http_v3 cryptx/)
-	->has_daemon('openssl')->plan(15);
+	->has_daemon('openssl')->plan(17);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -74,6 +74,7 @@ foreach my $name ('localhost') {
 }
 
 $t->write_file('index.html', '');
+$t->write_file('large', 'x' x 65536);
 $t->run();
 
 ###############################################################################
@@ -279,6 +280,42 @@ is(rebind($s, $probe), addr($s), 'migration after probing path freed');
 is($s->{last_dcid} // '', 'connection_id_ghi',
 	'migration after probing path freed client id');
 
+undef $s;
+
+# With no acknowledgements for a large response, the congestion window
+# is full when the server tries to validate the previous path.  Its
+# challenge should be retried as soon as migration frees the window,
+# before the validation timer expires.
+
+$s = Test::Nginx::HTTP3->new(8980, opts => \%tp);
+$s->new_connection_id(1, 0, "connection_id_abc", "reset_token_0001");
+$s->read(all => [{ type => 'NCID' }]);
+$s->{send_ack} = 0;
+$s->new_stream({ path => '/large' });
+$frames = $s->read(all => [{ type => 'HEADERS' }]);
+($frame) = grep { $_->{type} eq 'HEADERS' } @$frames;
+is($frame->{headers}{'content-length'}, 65536, 'large response');
+
+$old = $s->{socket};
+$new = IO::Socket::INET->new(
+	Proto => 'udp',
+	PeerAddr => '127.0.0.1:' . port(8980));
+
+$s->{socket} = $new;
+$s->ping(3, 1200);
+
+$s->{socket} = $old;
+$frames = $s->read(all => [{ type => 'PATH_CHALLENGE' }], wait => 0.5);
+($backup) = grep { $_->{type} eq 'PATH_CHALLENGE' } @$frames;
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+ok($backup, 'backup path challenge with a full congestion window');
+
+}
+
+$s->{socket} = $new;
 undef $s;
 
 # When the active path fails validation, the backup path is restored and the
