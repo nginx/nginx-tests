@@ -10,6 +10,13 @@ Usage:
 
     $ TEST_NGINX_BINARY=/path/to/nginx prove .
 
+To check how the cache handles changes to Vary, run:
+
+    $ TEST_NGINX_BINARY=/path/to/nginx prove -v proxy_cache_vary_min_uses.t
+
+This test also holds an origin response open to check cache lock timeouts
+and concurrent revalidation of the primary entry.
+
 By default tests expect nginx binary to be at ../nginx/objs/nginx.
 
 Environment variables:

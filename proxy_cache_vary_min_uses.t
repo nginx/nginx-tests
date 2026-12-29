@@ -7,12 +7,14 @@
 use warnings;
 use strict;
 
+use IO::Select;
+use IO::Socket::INET;
 use Test::More;
 
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
-use Test::Nginx;
+use Test::Nginx qw/ :DEFAULT http_end /;
 
 ###############################################################################
 
@@ -20,7 +22,7 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)
-	->plan(28)->write_file_expand('nginx.conf', <<'EOF');
+	->plan(41)->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
 
@@ -54,6 +56,9 @@ http {
             proxy_pass http://127.0.0.1:8081;
             proxy_cache one;
             proxy_cache_min_uses 2;
+            proxy_cache_lock on;
+            proxy_cache_lock_timeout 200ms;
+            proxy_cache_revalidate on;
             add_header X-Cache-Status $upstream_cache_status;
         }
     }
@@ -65,9 +70,20 @@ http {
         expires $lifetime;
         add_header Vary $arg_vary;
         add_header Cache-Control $arg_control;
+        add_header ETag '"seed"';
 
         location / {
+            if ($arg_hold) {
+                rewrite ^ /hold last;
+            }
+            if ($http_if_none_match = '"seed"') {
+                return 304;
+            }
             return 200 "$body\n";
+        }
+
+        location = /hold {
+            proxy_pass http://127.0.0.1:8082;
         }
     }
 }
@@ -80,7 +96,7 @@ $t->run();
 
 # Select the origin response in the query string without changing the cache key.
 
-for my $path (qw(remove replace keep no-store fresh)) {
+for my $path (qw(remove replace keep no-store fresh locked renewed)) {
 	my $short = $path eq 'fresh' ? '' : '&short=1';
 	my $url = "/$path?vary=Cookie$short";
 	like(get($url, 'seed'), qr/X-Cache-Status: MISS/, "$path first use");
@@ -124,19 +140,65 @@ like(get('/fresh', 'one'), qr/X-Cache-Status: MISS/,
 like(get('/fresh?vary=Cookie', 'seed'), qr/X-Cache-Status: HIT.*id=seed/s,
 	'fresh primary entry still cached');
 
+my $origin = IO::Socket::INET->new(
+	LocalAddr => '127.0.0.1:' . port(8082), Listen => 2, ReuseAddr => 1
+) or die "listen: $!";
+
+# Keep the second request for a variant in flight while a third times out
+# on its cache lock.  Only the lock owner may populate the cache.
+
+like(get('/locked?vary=Cookie', 'one'), qr/X-Cache-Status: MISS/,
+	'first use of locked variant');
+my ($pending, $upstream) = hold('/locked?vary=Cookie&hold=1', 'one');
+like(get('/locked', 'one'), qr/X-Cache-Status: MISS.*\r\n\r\nshared\n/s,
+	'lock waiter refetched');
+like(get('/locked', 'two'), qr/X-Cache-Status: MISS/,
+	'lock waiter did not populate primary');
+like(finish($pending, $upstream), qr/X-Cache-Status: MISS.*delayed/s,
+	'lock owner completed');
+
+# A 304 updates the primary file in place while a different cookie waits
+# for the origin.  The delayed 200 must leave the renewed entry fresh.
+
+($pending, $upstream) = hold('/renewed?hold=1', 'one');
+like(get('/renewed?vary=Cookie', 'seed'),
+	qr/X-Cache-Status: REVALIDATED.*\r\n\r\nid=seed\n/s, 'primary revalidated');
+like(finish($pending, $upstream), qr/X-Cache-Status: MISS.*delayed/s,
+	'delayed refetch completed');
+like(get('/renewed?vary=Cookie', 'seed'),
+	qr/X-Cache-Status: HIT.*\r\n\r\nid=seed\n/s, 'revalidated primary retained');
+
 ###############################################################################
 
 sub get {
-	my ($url, $cookie, $lang) = @_;
+	my ($url, $cookie, $lang, %extra) = @_;
 	$lang ||= 'en';
 
-	return http(<<EOF);
+	return http(<<EOF, %extra);
 GET $url HTTP/1.0
 Host: localhost
 Cookie: id=$cookie
 Accept-Language: $lang
 
 EOF
+}
+
+sub hold {
+	my ($url, $cookie) = @_;
+	my $pending = get($url, $cookie, 'en', start => 1);
+	IO::Select->new($origin)->can_read(5) or die "origin request timed out";
+	my $upstream = $origin->accept() or die "accept: $!";
+	while (<$upstream>) {
+		last if /^\r?\n$/;
+	}
+	return ($pending, $upstream);
+}
+
+sub finish {
+	my ($pending, $upstream) = @_;
+	print $upstream "HTTP/1.0 200 OK\r\nContent-Length: 8\r\n\r\ndelayed\n";
+	close $upstream;
+	return http_end($pending);
 }
 
 ###############################################################################
