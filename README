@@ -15,7 +15,8 @@ To check how the cache handles changes to Vary, run:
     $ TEST_NGINX_BINARY=/path/to/nginx prove -v proxy_cache_vary_min_uses.t
 
 This test also holds an origin response open to check cache lock timeouts
-and concurrent revalidation of the primary entry.
+and concurrent revalidation of the primary entry. It restarts nginx with
+the cache files in place to check the first lookups with an empty cache zone.
 
 By default tests expect nginx binary to be at ../nginx/objs/nginx.
 

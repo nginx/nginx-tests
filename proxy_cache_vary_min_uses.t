@@ -21,8 +21,8 @@ use Test::Nginx qw/ :DEFAULT http_end /;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite/)
-	->plan(41)->write_file_expand('nginx.conf', <<'EOF');
+my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite map/)
+	->plan(48)->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
 
@@ -96,7 +96,7 @@ $t->run();
 
 # Select the origin response in the query string without changing the cache key.
 
-for my $path (qw(remove replace keep no-store fresh locked renewed)) {
+for my $path (qw(remove replace keep no-store fresh locked renewed restart)) {
 	my $short = $path eq 'fresh' ? '' : '&short=1';
 	my $url = "/$path?vary=Cookie$short";
 	like(get($url, 'seed'), qr/X-Cache-Status: MISS/, "$path first use");
@@ -167,6 +167,19 @@ like(finish($pending, $upstream), qr/X-Cache-Status: MISS.*delayed/s,
 	'delayed refetch completed');
 like(get('/renewed?vary=Cookie', 'seed'),
 	qr/X-Cache-Status: HIT.*\r\n\r\nid=seed\n/s, 'revalidated primary retained');
+
+# Restart with the files on disk and an empty shared cache zone.  The
+# first lookup of the expired primary uses a different cookie.
+
+$t->stop()->run();
+like(get('/restart', 'one'), qr/X-Cache-Status: MISS.*\r\n\r\nshared\n/s,
+	'cold cache refetched');
+like(get('/restart', 'two'), qr/X-Cache-Status: HIT.*\r\n\r\nshared\n/s,
+	'cold cache adopted new Vary');
+like(get('/keep?vary=Cookie', 'three'), qr/X-Cache-Status: MISS.*id=three/s,
+	'cold cache refetched a new cookie variant');
+like(get('/keep?vary=Cookie', 'one'), qr/X-Cache-Status: HIT.*id=one/s,
+	'cold cache retained the stored cookie variant');
 
 ###############################################################################
 
