@@ -29,7 +29,7 @@ plan(skip_all => '127.0.0.20 local address required')
 	unless defined IO::Socket::INET->new( LocalAddr => '127.0.0.20' );
 
 my $t = Test::Nginx->new()->has(qw/http http_v3 cryptx/)
-	->has_daemon('openssl')->plan(17);
+	->has_daemon('openssl')->plan(19);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 
@@ -107,6 +107,48 @@ is(drain($s, 1), 0, 'no packets after ACK with CONNECTION_CLOSE');
 
 undef $s;
 
+# On NAT rebinding, packets sent on the old path are not acknowledged and
+# fill the congestion window.  They used to count against the new path, and
+# a PATH_CHALLENGE which did not fit was not sent until the validation timer
+# expired, at least 1 second later; both paths are checked well before that.
+
+$s = Test::Nginx::HTTP3->new(8980, opts => { 11 => 1000 });
+$s->new_connection_id(1, 0, "connection_id_abc", "reset_token_0001");
+$s->read(all => [{ type => 'NCID' }]);
+
+$s->{send_ack} = 0;
+$s->new_stream({ path => '/big.html' });
+$s->read(all => [{ type => 'HEADERS' }]);
+$s->read(all => [{ type => 'DATA' }], wait => 0.2);
+
+my $old = $s->{socket};
+$s->{socket} = IO::Socket::INET->new(
+	Proto => "udp",
+	LocalAddr => '127.0.0.20',
+	PeerAddr => '127.0.0.1:' . port(8980));
+$s->{frames_in} = [];
+$s->ping(3, 1200);
+
+my $frames = $s->read(all => [{ type => 'PATH_CHALLENGE' }], wait => 0.3);
+my ($frame) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
+
+# acknowledgements on the previous path would restart migration
+
+$s->{socket} = $old;
+$s->{frames_in} = [];
+$frames = $s->read(all => [{ type => 'PATH_CHALLENGE' }], wait => 0.3);
+my ($backup) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+ok($frame, 'full congestion window new path challenge');
+ok($backup, 'full congestion window previous path challenge');
+
+}
+
+undef $s;
+
 # On NAT rebinding the client keeps the connection id and moves to a new
 # address.  The server validates the new path and the previous one, which
 # becomes backup.  A late validation of the backup path used to overwrite the
@@ -120,9 +162,9 @@ $s = Test::Nginx::HTTP3->new();
 $s->new_connection_id(1, 0, "connection_id_abc", "reset_token_0001");
 
 # consume post-handshake packets on the initial path before rebinding
-my $frames = $s->read(all => [{ type => 'NCID' }]);
+$frames = $s->read(all => [{ type => 'NCID' }]);
 
-my $old = $s->{socket};
+$old = $s->{socket};
 my $new = IO::Socket::INET->new(
 	Proto => "udp",
 	LocalAddr => '127.0.0.20',
@@ -135,7 +177,7 @@ $s->ping();
 # belongs to the backup path validation below
 
 $frames = $s->read(all => [{ type => 'PATH_CHALLENGE' }]);
-my ($frame) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
+($frame) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
 $s->path_response($frame->{data});
 
 $s->read(all => [{ type => 'NEW_TOKEN' }]);
@@ -150,7 +192,7 @@ is($frame->{headers}{'x-ip'}, '127.0.0.20', 'new path');
 $s->{socket} = $old;
 $s->{send_ack} = 0;
 $frames = $s->read(all => [{ type => 'PATH_CHALLENGE' }]);
-my ($backup) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
+($backup) = grep { $_->{type} eq "PATH_CHALLENGE" } @$frames;
 $s->path_response($backup->{data});
 $s->{send_ack} = 1;
 
