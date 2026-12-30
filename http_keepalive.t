@@ -85,7 +85,7 @@ $t->write_file('time', '');
 $t->write_file('safari', '');
 $t->write_file('none', '');
 $t->write_file('zero', '');
-$t->run()->plan(21);
+$t->run()->plan(23);
 
 ###############################################################################
 
@@ -130,6 +130,19 @@ is(() = $r =~ /(200 OK)/g, 2, 'keepalive time limit requests');
 like($r, qr/Connection: close/, 'keepalive time limit connection');
 
 like($r, qr/X-Conn: 1:0.*X-Conn: 2:[^0]/s, 'keepalive time limit variables');
+
+# "close" wins over "keep-alive" in any order of Connection header lines
+
+like(http_connection('keep-alive', 'close'), qr/Connection: close/,
+	'connection keep-alive then close');
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+like(http_connection('close', 'keep-alive'), qr/Connection: close/,
+	'connection close then keep-alive');
+
+}
 
 # cancel keepalive on EOF while discarding body
 
@@ -185,6 +198,18 @@ EOF
 	}
 
 	return $total;
+}
+
+sub http_connection {
+	my ($first, $second) = @_;
+
+	return http(<<EOF);
+GET / HTTP/1.1
+Host: localhost
+Connection: $first
+Connection: $second
+
+EOF
 }
 
 sub read_keepalive {
