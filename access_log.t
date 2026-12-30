@@ -22,7 +22,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http rewrite gzip/)->plan(19)
+my $t = Test::Nginx->new()->has(qw/http rewrite gzip/)->plan(20)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -36,6 +36,7 @@ http {
     %%TEST_GLOBALS_HTTP%%
 
     log_format test "$uri:$status";
+    log_format args "[$args][$query_string]";
     log_format long "long line $uri:$status";
     log_format addr "$remote_addr:$remote_port:$server_addr:$server_port";
     log_format binary $binary_remote_addr;
@@ -115,6 +116,20 @@ http {
             access_log %%TESTDIR%%/none.log none;
             access_log %%TESTDIR%%/json.log json;
         }
+
+        location /try {
+            try_files $uri $arg_target;
+        }
+
+        location /error {
+            error_page 404 = $arg_target;
+            return 404;
+        }
+
+        location /result {
+            access_log %%TESTDIR%%/args.log args;
+            return 204;
+        }
     }
 }
 
@@ -172,6 +187,12 @@ http_get('/binary');
 # /escape/"1 %1B%1C "?c=2
 http_get('/escape/%221%20%1B%1C%20%22?c=2');
 
+for my $path (qw/try error/) {
+	http_get("/$path?target=/result");
+	http_get("/$path?target=/result?");
+	http_get("/$path?target=/result?x=y");
+}
+
 http_get('/cache?logname=lru');
 http_get('/cache?logname=lru');
 http_get('/cache?logname=once');
@@ -212,6 +233,11 @@ SKIP: {
 # now verify all other logs
 
 $t->stop();
+
+# Default escaping distinguishes missing arguments from an empty query.
+
+is($t->read_file('args.log'), "[-][-]\n[][]\n[x=y][x=y]\n" x 2,
+	'arguments after internal redirect');
 
 
 # verify that by default, 'combined' format is used, 'off' disables logging
