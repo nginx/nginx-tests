@@ -21,7 +21,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has('http')->plan(15)
+my $t = Test::Nginx->new()->has('http')->plan(17)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -47,6 +47,11 @@ http {
 EOF
 
 $t->write_file('t', '');
+$t->write_file('past', '');
+$t->write_file('future', '');
+
+utime(time(), 23349600, $t->testdir() . '/past');
+utime(time(), time() + 86400, $t->testdir() . '/future');
 
 $t->run();
 
@@ -90,6 +95,16 @@ like(http_get_im('/t', 'W/' . $etag), qr/ 412 /, 'if-match weak fail');
 # server MUST ignore precondition if its response wouldn't be 2xx or 412
 
 like(http_get_im('/nx', '"foo"'), qr/ 404 /, 'if-match ignored with 404');
+
+# Last-Modified must not exceed Date
+
+like(http_get('/past'), qr/Last-Modified: Mon, 28 Sep 1970 06:00:00 GMT/,
+	'past mtime');
+
+$t1 = http_get('/future');
+my ($date) = $t1 =~ /Date: (.*\S)/;
+my ($lm) = $t1 =~ /Last-Modified: (.*\S)/;
+is($lm, defined $date ? $date : 'missing', 'future mtime clamped to date');
 
 ###############################################################################
 
