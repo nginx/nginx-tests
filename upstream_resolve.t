@@ -18,7 +18,7 @@ use IO::Select;
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
-use Test::Nginx;
+use Test::Nginx qw/ :DEFAULT http_end /;
 
 ###############################################################################
 
@@ -77,7 +77,7 @@ port(8083);
 $t->write_file('t', '');
 
 $t->run_daemon(\&dns_daemon, $t)->waitforfile($t->testdir . '/' . port(8982));
-$t->try_run('no resolve in upstream server')->plan(18);
+$t->try_run('no resolve in upstream server')->plan(22);
 
 ###############################################################################
 
@@ -140,6 +140,35 @@ $r = http_get('/');
 is(@n = $r =~ /:$p0/g, 1, 'ERROR');
 like($r, qr/127.0.0.203:$p0/, 'ERROR 1');
 update_name({A => '127.0.0.1'});
+
+# Hold the current attempt open while DNS changes the peer list.
+
+SKIP: {
+	my @listeners = map {
+		IO::Socket::INET->new(LocalAddr => $_, LocalPort => $p0,
+			Listen => 1, ReuseAddr => 1);
+	} qw/127.0.0.2 127.0.0.3/;
+
+	skip 'additional loopback addresses unavailable', 4 if grep { !$_ } @listeners;
+
+	for my $keep (0, 1) {
+		update_name({A => '127.0.0.2 127.0.0.3'});
+		my $client = http_get('/2', start => 1);
+		my ($ready) = IO::Select->new(@listeners)->can_read(5);
+		die "first upstream attempt timed out" unless $ready;
+		my $first = $ready->accept();
+		my $addr = $first->sockhost();
+
+		update_name({A => $keep ? "$addr 127.0.0.1" : '127.0.0.1'});
+		close $first;
+
+		my $case = $keep ? 'first peer retained' : 'first peer removed';
+		$r = http_end($client);
+		like($r, qr!HTTP/1[.][01] 200!, "retry after DNS update, $case");
+		like($r, qr/X-IP: \Q$addr:$p0, 127.0.0.1:$p0\E/,
+			"retry selected the new address, $case");
+	}
+}
 
 ###############################################################################
 
