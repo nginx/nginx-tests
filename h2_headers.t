@@ -23,7 +23,8 @@ use Test::Nginx::HTTP2;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http http_v2 proxy rewrite/)->plan(113)
+my $t = Test::Nginx->new()->has(qw/http http_v2 charset proxy rewrite/)
+	->plan(115)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -118,6 +119,20 @@ http {
 
         ignore_invalid_headers off;
         add_header X-Sent-Foo $http_x_foo always;
+    }
+
+    server {
+        listen       127.0.0.1:8088;
+        server_name  localhost;
+
+        charset utf-8;
+        charset_types *;
+
+        location / {
+            proxy_pass http://127.0.0.1:8083/;
+            proxy_buffer_size 4m;
+            proxy_buffers 4 4m;
+        }
     }
 }
 
@@ -1302,7 +1317,31 @@ $frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
 ($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
 is($frame->{headers}->{'x-referer'}, '1234' x 32, 'header split field length');
 
+# the Content-Type length limit is applied to the length that is encoded,
+# that is, with the "; charset=" parameter appended
+
+my $max = 127 + 2 ** 21 - 1;
+my $charset = length('; charset=utf-8');
+
+is(length(content_type($max - $charset)), $max, 'long content type');
+is(content_type($max), undef, 'long content type over limit');
+
 ###############################################################################
+
+# ask the backend for a Content-Type of the given length
+
+sub content_type {
+	my ($len) = @_;
+
+	my $s = Test::Nginx::HTTP2->new(port(8088));
+	my $sid = $s->new_stream({ path => "/content_type?len=$len" });
+	my $frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
+
+	my ($frame) = grep { defined $_->{headers} } @$frames;
+	return undef unless defined $frame;
+
+	return $frame->{headers}->{'content-type'};
+}
 
 sub http_daemon {
 	my $server = IO::Socket::INET->new(
@@ -1347,6 +1386,18 @@ X-Sent-Cookie2: $cookie2
 X-Sent-Cookie-a: $cookie_a
 X-Sent-Cookie-c: $cookie_c
 
+EOF
+
+		} elsif ($uri =~ m!^/content_type\?len=(\d+)!) {
+
+			my $type = 'a' x $1;
+
+			print $client <<EOF;
+HTTP/1.1 200 OK
+Connection: close
+Content-Type: $type
+
+body
 EOF
 
 		} elsif ($uri eq '/set-cookie') {
