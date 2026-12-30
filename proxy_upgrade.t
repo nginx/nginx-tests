@@ -28,7 +28,7 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()->has(qw/http proxy ssi/)
-	->write_file_expand('nginx.conf', <<'EOF')->plan(31);
+	->write_file_expand('nginx.conf', <<'EOF')->plan(32);
 
 %%TEST_GLOBALS%%
 
@@ -145,6 +145,16 @@ undef $s;
 $s = upgrade_connect(noheader => 1);
 ok(!$s, "handshake noupgrade");
 
+# the Upgrade header in HTTP/1.0 requests must be ignored
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.13');
+
+$s = upgrade_connect(version => '1.0');
+ok(!$s, "handshake http 1.0");
+
+}
+
 # connection upgrade in subrequests shouldn't cause a segfault
 
 $s = upgrade_connect(uri => '/ssi.html');
@@ -184,8 +194,9 @@ sub upgrade_connect {
 	# send request, $h->to_string
 
 	my $uri = $opts{uri} || '/';
+	my $version = $opts{version} || '1.1';
 
-	my $buf = "GET $uri HTTP/1.1" . CRLF
+	my $buf = "GET $uri HTTP/$version" . CRLF
 		. "Host: localhost" . CRLF
 		. ($opts{noheader} ? '' : "Upgrade: foo" . CRLF)
 		. "Connection: Upgrade" . CRLF . CRLF;
