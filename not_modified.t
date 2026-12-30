@@ -21,7 +21,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has('http')->plan(15)
+my $t = Test::Nginx->new()->has(qw/http rewrite/)->plan(17)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -40,6 +40,10 @@ http {
 
         location / {
             if_modified_since before;
+        }
+
+        location /nolm {
+            return 200 "body";
         }
     }
 }
@@ -87,6 +91,19 @@ like(http_get_im('/t', '"foo", "bar", ' . "\t" . $etag . ' , "baz"'),
 like(http_get_im('/t', '*'), qr/ 200 /, 'if-match all');
 like(http_get_im('/t', 'W/' . $etag), qr/ 412 /, 'if-match weak fail');
 
+# If-Unmodified-Since is ignored without a modification date, RFC 9110
+
+like(http_get_iums('/t', 'Sun, 06 Nov 1994 08:49:37 GMT'), qr/ 412 /,
+	'if-unmodified-since fail');
+
+TODO: {
+local $TODO = 'not yet';
+
+like(http_get_iums('/nolm', 'Sun, 06 Nov 1994 08:49:37 GMT'), qr/ 200 /,
+	'if-unmodified-since ignored without last-modified');
+
+}
+
 # server MUST ignore precondition if its response wouldn't be 2xx or 412
 
 like(http_get_im('/nx', '"foo"'), qr/ 404 /, 'if-match ignored with 404');
@@ -109,6 +126,16 @@ sub http_get_inm {
 GET $url HTTP/1.0
 Host: localhost
 If-None-Match: $inm
+
+EOF
+}
+
+sub http_get_iums {
+	my ($url, $iums) = @_;
+	return http(<<EOF);
+GET $url HTTP/1.0
+Host: localhost
+If-Unmodified-Since: $iums
 
 EOF
 }
