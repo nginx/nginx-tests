@@ -22,7 +22,7 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()->has(qw/http proxy cache rewrite map/)
-	->plan(48)->write_file_expand('nginx.conf', <<'EOF');
+	->plan(58)->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
 
@@ -69,6 +69,7 @@ http {
 
         expires $lifetime;
         add_header Vary $arg_vary;
+        add_header Accept-Ranges $arg_ranges;
         add_header Cache-Control $arg_control;
         add_header ETag '"seed"';
 
@@ -96,7 +97,9 @@ $t->run();
 
 # Select the origin response in the query string without changing the cache key.
 
-for my $path (qw(remove replace keep no-store fresh locked renewed restart)) {
+for my $path (qw/remove replace keep no-store fresh locked renewed restart
+	range/)
+{
 	my $short = $path eq 'fresh' ? '' : '&short=1';
 	my $url = "/$path?vary=Cookie$short";
 	like(get($url, 'seed'), qr/X-Cache-Status: MISS/, "$path first use");
@@ -180,6 +183,29 @@ like(get('/keep?vary=Cookie', 'three'), qr/X-Cache-Status: MISS.*id=three/s,
 	'cold cache refetched a new cookie variant');
 like(get('/keep?vary=Cookie', 'one'), qr/X-Cache-Status: HIT.*id=one/s,
 	'cold cache retained the stored cookie variant');
+
+# A request below the threshold forwards Range to the origin.  If the
+# origin ignores it, preserve the full response even when Vary changes.
+
+my %range = (
+	'keep?vary=Cookie&ranges=none' => 'id=range',
+	'range?ranges=none' => 'shared',
+);
+
+for my $url (sort keys %range) {
+	my $r = http(<<EOF);
+GET /$url HTTP/1.0
+Host: localhost
+Cookie: id=range
+Range: bytes=0-2
+
+EOF
+	like($r, qr/^HTTP\/1\.\d 200 /, "$url full response");
+	like($r, qr/Accept-Ranges: none/i, "$url range policy");
+	like($r, qr/\r\n\r\n$range{$url}\n\z/, "$url complete body");
+}
+like(get('/range', 'other'), qr/X-Cache-Status: HIT.*\r\n\r\nshared\n/s,
+	'full response cached after Vary was removed');
 
 ###############################################################################
 
