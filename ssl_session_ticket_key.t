@@ -28,7 +28,7 @@ eval { require IO::Socket::SSL; die if $IO::Socket::SSL::VERSION < 2.030; };
 plan(skip_all => 'IO::Socket::SSL version => 2.030 required') if $@;
 
 my $t = Test::Nginx->new()->has(qw/http http_ssl socket_ssl/)
-	->has_daemon('openssl')->plan(2)
+	->has_daemon('openssl')->plan(5)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -52,6 +52,21 @@ http {
         server_name  localhost;
 
         ssl_session_cache shared:SSL:1m;
+        ssl_session_timeout 2;
+    }
+
+    server {
+        listen       127.0.0.1:8444 ssl;
+        listen       127.0.0.1:8445 ssl;
+        server_name  localhost;
+
+        ssl_session_timeout 2;
+    }
+
+    server {
+        listen       127.0.0.1:8446 ssl;
+        server_name  localhost;
+
         ssl_session_timeout 2;
     }
 }
@@ -90,10 +105,12 @@ $t->run();
 #
 # with a single worker process it is only the 2nd test that fails
 
-my $key = get_ticket_key_name();
+my $key = get_ticket_key_name(8443);
+my $nocache = get_ticket_key_name(8444);
 
 select undef, undef, undef, 0.5;
-is(get_ticket_key_name(), $key, 'ticket key match');
+is(get_ticket_key_name(8443), $key, 'ticket key match');
+is(get_ticket_key_name(8445), $nocache, 'ticket key match, no cache');
 
 select undef, undef, undef, 2.5;
 
@@ -104,12 +121,26 @@ local $TODO = 'no TLSv1.3 sessions, old IO::Socket::SSL'
 local $TODO = 'no TLSv1.3 sessions in LibreSSL'
 	if $t->has_module('LibreSSL') && test_tls13();
 
-cmp_ok(get_ticket_key_name(), 'ne', $key, 'ticket key next');
+cmp_ok(get_ticket_key_name(8443), 'ne', $key, 'ticket key next');
+
+# without a shared session cache, keys are rotated since 1.31.12,
+# and each server still has its own keys
+
+TODO: {
+local $TODO = 'not yet' unless $t->has_version('1.31.12');
+
+cmp_ok(get_ticket_key_name(8444), 'ne', $nocache, 'ticket key next, no cache');
+
+}
+
+cmp_ok(get_ticket_key_name(8446), 'ne', get_ticket_key_name(8444),
+	'ticket key of another server');
 
 ###############################################################################
 
 sub get_ticket_key_name {
-	my $asn = get_ssl_session();
+	my ($port) = @_;
+	my $asn = get_ssl_session($port);
 	my $any = qr/[\x00-\xff]/;
 next:
 	# tag(10) | len{2} | OCTETSTRING(4) | len{2} | ticket(key_name|..)
@@ -122,10 +153,12 @@ next:
 }
 
 sub get_ssl_session {
+	my ($port) = @_;
 	my $cache = IO::Socket::SSL::Session_Cache->new(100);
 
 	my $s = http_get(
 		'/', start => 1,
+		PeerAddr => '127.0.0.1:' . port($port),
 		SSL => 1,
 		SSL_session_cache => $cache,
 		SSL_session_key => 1
